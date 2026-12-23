@@ -1,8 +1,8 @@
 """A raw PyTorch/Brevitas export goes through the frontend without a cleanup step first.
 
-Such exports name nodes after the module path (/stem/stem.0/Conv), which are not C identifiers, and leave
-intermediate shapes undeclared. The frontend refused the names and crashed on the missing shapes (Set4D).
-It now infers the shapes and, when a name is not a C identifier, renames every node Conv_0, Conv_1, ...
+Such exports name nodes after the module path (/stem/stem.0/Conv) or use names like node_Conv_214, and leave
+intermediate shapes undeclared. The writers require <Op>_<number> names, not just valid C identifiers.
+The frontend infers shapes and renames nodes when their names do not match that form.
 
 Model: the pool model of test_parallel_backend with module-path node names and no value_info.
 Check: the generated design against the QONNX executor (qonnx2mdc.verify), and the node names after the frontend.
@@ -33,6 +33,37 @@ def build_export_like(path):
     onnx.save(m, path)
 
 
+def test_new_exporter_names_generate_without_hls():
+    """Exercise the frontend and code generation on recent exporter-style names without Vitis."""
+    from qonnx2mdc.backend import backend
+    from qonnx2mdc.frontend import frontend
+
+    with tempfile.TemporaryDirectory() as tmp:
+        model = os.path.join(tmp, "m.onnx")
+        build_pool(model)
+        original = onnx.load(model)
+        for i, node in enumerate(original.graph.node, 214):
+            node.name = f"node_{node.op_type}_{i}"
+        del original.graph.value_info[:]
+        onnx.save(original, model)
+
+        out = os.path.join(tmp, "out")
+        generated = frontend(model, out)
+        backend(out, generated)
+        names = [n.name for n in generated.graph.node]
+        assert names and all(re.fullmatch(r"[A-Za-z]+_[0-9]+", name) for name in names), names
+        assert len(set(names)) == len(names), names
+        assert os.path.isfile(os.path.join(out, "example_output", "CAL", "XDF_file.xdf"))
+
+        # A model with conforming, deliberate names should keep them.
+        build_pool(model)
+        original = onnx.load(model)
+        next(n for n in original.graph.node if n.name == "Conv_0").name = "Conv_42"
+        onnx.save(original, model)
+        canonical = frontend(model)
+        assert "Conv_42" in [n.name for n in canonical.graph.node]
+
+
 def test_module_path_names_and_missing_shapes():
     if not os.path.isdir(VITIS_INCLUDE):
         print("SKIP: Vitis HLS include folder not found:", VITIS_INCLUDE)
@@ -53,5 +84,6 @@ def test_module_path_names_and_missing_shapes():
 
 
 if __name__ == "__main__":
+    test_new_exporter_names_generate_without_hls()
     test_module_path_names_and_missing_shapes()
     print("done")

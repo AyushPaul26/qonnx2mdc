@@ -37,9 +37,9 @@ class Converter_qonnx(Transformation):
         
         # some exporters (Brevitas) leave intermediate shapes undeclared; the passes below need them
         model = model.transform(InferShapes())
-        # PyTorch exports name nodes like /block/0/Conv: rename them Conv_0, Conv_1, ... (C identifiers, used as
-        # folder and function names); models whose names are already identifiers keep them
-        if not all(re.fullmatch(r"[A-Za-z_]\w*", n.name) for n in model.graph.node):
+        # PyTorch exports names like /block/0/Conv or node_Conv_214. The writers require the
+        # <Op>_<number> form (not just a C identifier); models already using that form keep their names.
+        if not all(re.fullmatch(r"[A-Za-z]+_[0-9]+", n.name) for n in model.graph.node):
             model = model.transform(GiveUniqueNodeNames())
         model = model.transform(FlattenWeightsToHWC())    # before the Flatten and Reshape are removed
         model = model.transform(ReduceMeanToGAP())

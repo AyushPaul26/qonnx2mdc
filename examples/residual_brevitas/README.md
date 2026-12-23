@@ -7,6 +7,7 @@ comes out of `export_qonnx` (no cleanup step), and generated as a parallel desig
 
 Needs PyTorch, torchvision and Brevitas for `train.py`, `requirements.txt` for the rest, and for the check
 `g++`, `make` and the Vitis HLS headers (`export VITIS_INCLUDE=<Vitis_HLS>/include`).
+With PyTorch 2.16 and Brevitas 0.13.4, the QONNX export also needs `onnxoptimizer` and `onnxscript`.
 
 ```bash
 cd examples/residual_brevitas
